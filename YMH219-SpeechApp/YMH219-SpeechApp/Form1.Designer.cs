@@ -87,10 +87,10 @@
             // 
             // txtInput
             // 
-            txtInput.Location = new Point(29, 71);
+            txtInput.Location = new Point(29, 60);
             txtInput.Multiline = true;
             txtInput.Name = "txtInput";
-            txtInput.Size = new Size(759, 84);
+            txtInput.Size = new Size(759, 95);
             txtInput.TabIndex = 4;
             // 
             // lblStatus
@@ -101,6 +101,7 @@
             lblStatus.Size = new Size(34, 15);
             lblStatus.TabIndex = 5;
             lblStatus.Text = "Hazır";
+            lblStatus.Click += lblStatus_Click;
             // 
             // panel1
             // 
@@ -157,6 +158,7 @@
             btnStopListening.TabIndex = 2;
             btnStopListening.Text = "Dinlemeyi Durdur";
             btnStopListening.UseVisualStyleBackColor = true;
+            btnStopListening.Click += btnStopListening_Click;
             // 
             // btnListen
             // 
@@ -166,6 +168,7 @@
             btnListen.TabIndex = 1;
             btnListen.Text = "Dinle";
             btnListen.UseVisualStyleBackColor = true;
+            btnListen.Click += btnListen_Click;
             // 
             // speechToText
             // 
