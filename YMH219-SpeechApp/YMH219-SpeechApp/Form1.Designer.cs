@@ -41,6 +41,7 @@
             btnStopListening = new Button();
             btnListen = new Button();
             speechToText = new Label();
+            btnClearRecognized = new Button();
             panel1.SuspendLayout();
             panel2.SuspendLayout();
             SuspendLayout();
@@ -57,7 +58,7 @@
             // 
             // btnPause
             // 
-            btnPause.Location = new Point(226, 172);
+            btnPause.Location = new Point(230, 172);
             btnPause.Name = "btnPause";
             btnPause.Size = new Size(75, 23);
             btnPause.TabIndex = 1;
@@ -130,6 +131,7 @@
             // 
             // panel2
             // 
+            panel2.Controls.Add(btnClearRecognized);
             panel2.Controls.Add(txtRecognized);
             panel2.Controls.Add(btnStopListening);
             panel2.Controls.Add(btnListen);
@@ -179,6 +181,16 @@
             speechToText.TabIndex = 0;
             speechToText.Text = "Metni Yazdır";
             // 
+            // btnClearRecognized
+            // 
+            btnClearRecognized.Location = new Point(274, 185);
+            btnClearRecognized.Name = "btnClearRecognized";
+            btnClearRecognized.Size = new Size(75, 23);
+            btnClearRecognized.TabIndex = 4;
+            btnClearRecognized.Text = "Temizle";
+            btnClearRecognized.UseVisualStyleBackColor = true;
+            btnClearRecognized.Click += btnClearRecognized_Click;
+            // 
             // Form1
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
@@ -210,5 +222,6 @@
         private Button btnStopListening;
         private Button btnListen;
         private Label speechToText;
+        private Button btnClearRecognized;
     }
 }

@@ -203,13 +203,14 @@ namespace YMH219_SpeechApp
 
             try
             {
+                var sb = new StringBuilder();
+
                 using var processor = whisperFactory.CreateBuilder()
                     .WithLanguage("tr")
+                    .WithSegmentEventHandler(segment => sb.Append(segment.Text))
                     .Build();
 
-                var sb = new StringBuilder();
-                foreach (var segment in processor.Process(samples))
-                    sb.Append(segment.Text);
+                processor.Process(samples);
 
                 string text = sb.ToString().Trim();
 
@@ -260,6 +261,13 @@ namespace YMH219_SpeechApp
             synthesizer.Dispose();
 
             base.OnFormClosing(e);
+        }
+        private void btnClearRecognized_Click(object sender, EventArgs e)
+        {
+            if (isListening)
+                waveIn.StopRecording();
+            txtRecognized.Clear();
+            UpdateStatus("Metin kutusu temizlendi");
         }
     }
 }
