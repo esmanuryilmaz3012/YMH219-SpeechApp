@@ -101,7 +101,6 @@
             lblStatus.Size = new Size(34, 15);
             lblStatus.TabIndex = 5;
             lblStatus.Text = "Hazır";
-            lblStatus.Click += lblStatus_Click;
             // 
             // panel1
             // 

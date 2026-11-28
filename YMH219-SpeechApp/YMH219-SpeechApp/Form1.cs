@@ -1,16 +1,24 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Speech.Synthesis;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Windows.Globalization;
-using Windows.Media.SpeechRecognition;
+using NAudio.Wave;
+using Whisper.net;
 
 namespace YMH219_SpeechApp
 {
     public partial class Form1 : Form
     {
         private SpeechSynthesizer synthesizer;
-        private SpeechRecognizer recognizer;
+
+        private WhisperFactory whisperFactory;
+        private WaveInEvent waveIn;
+        private readonly List<float> audioBuffer = new List<float>();
+        private readonly object bufferLock = new object();
+        private bool isListening;
 
         public Form1()
         {
@@ -19,7 +27,7 @@ namespace YMH219_SpeechApp
             synthesizer = new SpeechSynthesizer();
             synthesizer.SpeakCompleted += Synthesizer_SpeakCompleted;
 
-            _ = InitializeRecognizerAsync();
+            InitializeRecognizer();
 
             UpdateStatus("Hazır");
         }
@@ -76,105 +84,166 @@ namespace YMH219_SpeechApp
 
         private void Synthesizer_SpeakCompleted(object sender, SpeakCompletedEventArgs e)
         {
-            if (InvokeRequired)
-                Invoke(new Action(() => UpdateStatus("Tamamlandı")));
-            else
-                UpdateStatus("Tamamlandı");
+            RunOnUi(() => UpdateStatus("Tamamlandı"));
         }
 
-        // ===================== SPEECH-TO-TEXT =====================
+        // ===================== SPEECH-TO-TEXT (WHISPER) =====================
 
-        private async Task InitializeRecognizerAsync()
+        private void InitializeRecognizer()
         {
+            string modelPath = Path.Combine(AppContext.BaseDirectory, "ggml-base.bin");
+
+            if (!File.Exists(modelPath))
+            {
+                btnListen.Enabled = false;
+                UpdateStatus("Whisper modeli bulunamadı");
+                MessageBox.Show(
+                    "Whisper modeli bulunamadı.\n\nBeklenen dosya:\n" + modelPath,
+                    "Model Eksik", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
-                recognizer = new SpeechRecognizer(new Language("tr-TR"));
+                whisperFactory = WhisperFactory.FromPath(modelPath);
 
-                recognizer.Constraints.Add(
-                    new SpeechRecognitionTopicConstraint(SpeechRecognitionScenario.Dictation, "dikte"));
-
-                SpeechRecognitionCompilationResult result = await recognizer.CompileConstraintsAsync();
-
-                if (result.Status != SpeechRecognitionResultStatus.Success)
+                waveIn = new WaveInEvent
                 {
-                    btnListen.Enabled = false;
-                    UpdateStatus("Türkçe konuşma tanıma başlatılamadı");
-                    return;
-                }
-
-                recognizer.ContinuousRecognitionSession.ResultGenerated += Session_ResultGenerated;
-                recognizer.ContinuousRecognitionSession.Completed += Session_Completed;
+                    WaveFormat = new WaveFormat(16000, 16, 1),
+                    BufferMilliseconds = 100
+                };
+                waveIn.DataAvailable += WaveIn_DataAvailable;
+                waveIn.RecordingStopped += WaveIn_RecordingStopped;
             }
             catch (Exception ex)
             {
                 btnListen.Enabled = false;
-                UpdateStatus("Konuşma tanıma kullanılamıyor");
-                MessageBox.Show("Konuşma tanıma başlatılamadı: " + ex.Message,
+                UpdateStatus("Konuşma tanıma başlatılamadı");
+                MessageBox.Show("Konuşma tanıma başlatılamadı:\n" + ex.Message,
                     "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
-        private async void btnListen_Click(object sender, EventArgs e)
+        private void btnListen_Click(object sender, EventArgs e)
         {
-            if (recognizer == null) return;
+            if (whisperFactory == null || isListening)
+                return;
 
             try
             {
-                await recognizer.ContinuousRecognitionSession.StartAsync();
+                lock (bufferLock)
+                    audioBuffer.Clear();
+
+                waveIn.StartRecording();
+                isListening = true;
                 UpdateStatus("Dinleniyor...");
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Dinleme başlatılamadı: " + ex.Message,
+                MessageBox.Show("Mikrofon başlatılamadı. Mikrofonun takılı ve izinlerin açık olduğundan emin ol.\n\n" + ex.Message,
                     "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
-        private async void btnStopListening_Click(object sender, EventArgs e)
+        private void btnStopListening_Click(object sender, EventArgs e)
         {
-            if (recognizer == null) return;
-
-            await recognizer.ContinuousRecognitionSession.StopAsync();
-            UpdateStatus("Dinleme durduruldu");
-        }
-
-        private void Session_ResultGenerated(
-            SpeechContinuousRecognitionSession sender,
-            SpeechContinuousRecognitionResultGeneratedEventArgs args)
-        {
-            if (args.Result.Confidence == SpeechRecognitionConfidence.Low)
+            if (!isListening)
                 return;
 
-            AppendRecognizedText(args.Result.Text);
+            // Asıl işlem WaveIn_RecordingStopped içinde yapılır.
+            waveIn.StopRecording();
         }
 
-        private void Session_Completed(
-            SpeechContinuousRecognitionSession sender,
-            SpeechContinuousRecognitionCompletedEventArgs args)
+        // Mikrofondan gelen 16 bit ses örneklerini 0-1 aralığında float'a çevirip biriktirir.
+        private void WaveIn_DataAvailable(object sender, WaveInEventArgs e)
         {
-            if (args.Status != SpeechRecognitionResultStatus.Success)
+            lock (bufferLock)
             {
-                BeginInvoke(new Action(() =>
+                for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+                {
+                    short sample = BitConverter.ToInt16(e.Buffer, i);
+                    audioBuffer.Add(sample / 32768f);
+                }
+            }
+        }
+
+        private void WaveIn_RecordingStopped(object sender, StoppedEventArgs e)
+        {
+            isListening = false;
+
+            if (e.Exception != null)
+            {
+                RunOnUi(() =>
                 {
                     UpdateStatus("Hata oluştu");
-                    MessageBox.Show("Konuşma tanıma durdu: " + args.Status,
+                    MessageBox.Show("Mikrofon hatası: " + e.Exception.Message,
                         "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }));
+                });
+                return;
+            }
+
+            float[] samples;
+            lock (bufferLock)
+                samples = audioBuffer.ToArray();
+
+            RunOnUi(() => UpdateStatus("Metin çözümleniyor..."));
+
+            // Whisper ağır bir işlem yapar, formu dondurmamak için ayrı thread'de çalıştırıyoruz.
+            Task.Run(() => Transcribe(samples));
+        }
+
+        private void Transcribe(float[] samples)
+        {
+            // 1 saniyeden kısa kayıtları atla.
+            if (samples.Length < 16000)
+            {
+                RunOnUi(() => UpdateStatus("Ses çok kısa"));
+                return;
+            }
+
+            try
+            {
+                using var processor = whisperFactory.CreateBuilder()
+                    .WithLanguage("tr")
+                    .Build();
+
+                var sb = new StringBuilder();
+                foreach (var segment in processor.Process(samples))
+                    sb.Append(segment.Text);
+
+                string text = sb.ToString().Trim();
+
+                if (text.Length > 0)
+                    AppendRecognizedText(text);
+
+                RunOnUi(() => UpdateStatus("Dinleme durduruldu"));
+            }
+            catch (Exception ex)
+            {
+                RunOnUi(() =>
+                {
+                    UpdateStatus("Çözümleme hatası");
+                    MessageBox.Show("Metin çözümlenemedi: " + ex.Message,
+                        "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                });
             }
         }
 
         private void AppendRecognizedText(string text)
         {
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(() => AppendRecognizedText(text)));
-                return;
-            }
-
-            txtRecognized.AppendText(text + Environment.NewLine);
+            RunOnUi(() => txtRecognized.AppendText(text + Environment.NewLine));
         }
 
         // ===================== ORTAK =====================
+
+        // Arka plan thread'lerinden gelen çağrıları form thread'ine taşır.
+        private void RunOnUi(Action action)
+        {
+            if (InvokeRequired)
+                BeginInvoke(action);
+            else
+                action();
+        }
 
         private void UpdateStatus(string message)
         {
@@ -183,14 +252,14 @@ namespace YMH219_SpeechApp
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            if (isListening)
+                waveIn.StopRecording();
+
+            waveIn?.Dispose();
+            whisperFactory?.Dispose();
             synthesizer.Dispose();
-            recognizer?.Dispose();
+
             base.OnFormClosing(e);
-        }
-
-        private void lblStatus_Click(object sender, EventArgs e)
-        {
-
         }
     }
 }
